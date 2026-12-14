@@ -89,7 +89,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val aiProvider: AiProvider = GeminiAiProvider(
         apiKeyProvider = { preferencesRepository.geminiApiKey.value },
         modelProvider = { preferencesRepository.selectedModel.value },
-        googleTokenProvider = { preferencesRepository.googleAccessToken.value }
+        googleTokenProvider = { preferencesRepository.googleAccessToken.value },
+        launchAppNow = { app -> appsRepository.launchApp(app) }
     )
 
     private val destination = MutableStateFlow(LauncherDestination.HOME)

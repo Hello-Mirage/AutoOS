@@ -1,10 +1,12 @@
 package com.minimal.ailauncher.ai
 
 import android.provider.Settings
+import com.minimal.ailauncher.agent.PhoneControlAccessibilityService
 import com.minimal.ailauncher.data.AppFilter
 import com.minimal.ailauncher.data.AppInfo
 import com.minimal.ailauncher.google.GoogleWorkspaceClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,13 +22,14 @@ data class GeminiModelOption(
 )
 
 /**
- * Google AI Studio (Gemini API) provider with BYOK support and Function Calling
- * for controlling installed apps, phone settings, and connected Google Workspace apps.
+ * Google AI Studio (Gemini API) agentic provider with BYOK support, Google Workspace tools,
+ * and Phone-Use Accessibility hands for multi-step UI automation across apps.
  */
 class GeminiAiProvider(
     private val apiKeyProvider: () -> String,
     private val modelProvider: () -> String,
     private val googleTokenProvider: () -> String?,
+    private val launchAppNow: (AppInfo) -> Boolean = { false },
     private val fallback: AiProvider = LocalIntentAiProvider()
 ) : AiProvider {
 
@@ -63,19 +66,32 @@ class GeminiAiProvider(
     ): AiResponse = withContext(Dispatchers.IO) {
         val nowStr = ZonedDateTime.now().format(DateTimeFormatter.ISO_ZONED_DATE_TIME)
         val appNames = installedApps.joinToString(", ") { it.label }
+        val hasPhoneHands = PhoneControlAccessibilityService.isEnabled()
+
         val googleStatus = if (googleToken != null) {
             "CONNECTED (Gmail, Google Calendar, Google Drive, Google Tasks tools are active)."
         } else {
             "NOT CONNECTED (if user asks about Gmail/Calendar/Drive/Tasks, tell them to connect Google in Launcher Settings)."
         }
 
+        val phoneHandsStatus = if (hasPhoneHands) {
+            "ENABLED (You can open apps and use get_screen_elements, tap_element, type_text, scroll_screen, press_back, press_home to complete multi-step tasks inside any app)."
+        } else {
+            "DISABLED (if user asks you to perform actions inside another app, tell them to enable 'Phone-Use Hands' in Settings -> Accessibility)."
+        }
+
         val systemInstruction = """
-            You are Minimal AI, the AI-native Android phone launcher assistant.
+            You are Minimal AI, an agentic AI-native Android phone launcher assistant.
             Current local time: $nowStr
             Google Workspace status: $googleStatus
+            Phone-Use Hands (Accessibility): $phoneHandsStatus
             Installed apps on this phone: [$appNames]
             
-            Be concise, direct, and helpful (mobile screen). Use tools whenever the user wants to open an app, change phone settings, search the web, dial a number, or check/create Gmail, Calendar, Drive, or Tasks items.
+            Guidelines:
+            - Be concise and direct.
+            - For simple app opening ("open spotify"), call launch_app and finish.
+            - For multi-step tasks inside an app (e.g. "open YouTube and search lo-fi", "send a WhatsApp message", "play X"), call launch_app, then call get_screen_elements to inspect the UI, and use tap_element / type_text / scroll_screen step by step until complete.
+            - Always call get_screen_elements after navigating or tapping before assuming new element IDs.
         """.trimIndent()
 
         val contents = JSONArray().apply {
@@ -85,12 +101,15 @@ class GeminiAiProvider(
             })
         }
 
-        val tools = buildToolDeclarations(includeGoogleWorkspace = googleToken != null)
+        val tools = buildToolDeclarations(
+            includeGoogleWorkspace = googleToken != null,
+            includePhoneHands = hasPhoneHands
+        )
         var pendingAction: AiAction = AiAction.None
         val suggestedApps = mutableListOf<AppInfo>()
 
-        // Up to 4 tool-calling rounds
-        for (round in 0 until 4) {
+        // Up to 12 agentic tool-calling rounds
+        for (round in 0 until 12) {
             val requestBody = JSONObject().apply {
                 put("system_instruction", JSONObject().put(
                     "parts", JSONArray().put(JSONObject().put("text", systemInstruction))
@@ -129,7 +148,6 @@ class GeminiAiProvider(
                 )
             }
 
-            // Execute each function call and append functionResponse turn
             val responseParts = JSONArray()
             for (call in functionCalls) {
                 val name = call.optString("name")
@@ -158,7 +176,7 @@ class GeminiAiProvider(
         }
 
         AiResponse(
-            message = "Completed action.",
+            message = "Reached max agent steps.",
             action = pendingAction,
             suggestedApps = suggestedApps.distinctBy { it.componentKey }.take(4)
         )
@@ -172,15 +190,23 @@ class GeminiAiProvider(
         onAction: (AiAction) -> Unit,
         onSuggestApp: (AppInfo) -> Unit
     ): String {
+        val service = PhoneControlAccessibilityService.instance
+
         return when (name) {
             "launch_app" -> {
                 val appName = args.optString("app_name")
                 val matches = AppFilter.search(installedApps, appName)
                 if (matches.isNotEmpty()) {
                     val best = matches.first()
-                    onAction(AiAction.LaunchApp(best))
                     onSuggestApp(best)
-                    "Launching ${best.label}."
+                    val launched = withContext(Dispatchers.Main) { launchAppNow(best) }
+                    if (launched) {
+                        delay(1_100L) // Wait for target app UI to render
+                        "Launched ${best.label}."
+                    } else {
+                        onAction(AiAction.LaunchApp(best))
+                        "Requested launch of ${best.label}."
+                    }
                 } else {
                     "App '$appName' is not installed on this device."
                 }
@@ -212,6 +238,54 @@ class GeminiAiProvider(
                 "Opening phone dialer for $number."
             }
 
+            // Phone-Use Accessibility Hands
+            "get_screen_elements" -> {
+                service?.dumpScreenTree() ?: "Phone-Use Hands accessibility service is not enabled."
+            }
+
+            "tap_element" -> {
+                val id = args.optInt("element_id", -1)
+                val res = service?.tapElement(id) ?: "Phone-Use Hands not enabled."
+                delay(700L)
+                res
+            }
+
+            "tap_xy" -> {
+                val x = args.optDouble("x", 0.0).toFloat()
+                val y = args.optDouble("y", 0.0).toFloat()
+                val res = service?.tapCoordinates(x, y) ?: "Phone-Use Hands not enabled."
+                delay(700L)
+                res
+            }
+
+            "type_text" -> {
+                val id = args.optInt("element_id", -1)
+                val text = args.optString("text")
+                val res = service?.typeText(id, text) ?: "Phone-Use Hands not enabled."
+                delay(500L)
+                res
+            }
+
+            "scroll_screen" -> {
+                val dir = args.optString("direction", "down")
+                val res = service?.scrollScreen(dir) ?: "Phone-Use Hands not enabled."
+                delay(650L)
+                res
+            }
+
+            "press_back" -> {
+                val res = service?.pressBack() ?: "Phone-Use Hands not enabled."
+                delay(600L)
+                res
+            }
+
+            "press_home" -> {
+                val res = service?.pressHome() ?: "Phone-Use Hands not enabled."
+                delay(600L)
+                res
+            }
+
+            // Google Workspace Tools
             "search_gmail" -> {
                 val token = googleToken ?: return "Google account not connected."
                 GoogleWorkspaceClient.searchGmail(token, args.optString("query"))
@@ -252,7 +326,10 @@ class GeminiAiProvider(
         }
     }
 
-    private fun buildToolDeclarations(includeGoogleWorkspace: Boolean): JSONArray {
+    private fun buildToolDeclarations(
+        includeGoogleWorkspace: Boolean,
+        includePhoneHands: Boolean
+    ): JSONArray {
         val declarations = JSONArray().apply {
             put(toolDecl(
                 name = "launch_app",
@@ -278,6 +355,57 @@ class GeminiAiProvider(
                 props = mapOf("phone_number" to ("string" to "Phone number to dial")),
                 required = listOf("phone_number")
             ))
+
+            if (includePhoneHands) {
+                put(toolDecl(
+                    name = "get_screen_elements",
+                    description = "Read the currently visible app screen and return numbered UI elements [id] with text, flags, and coordinates.",
+                    props = emptyMap(),
+                    required = emptyList()
+                ))
+                put(toolDecl(
+                    name = "tap_element",
+                    description = "Tap an element by its [id] from get_screen_elements.",
+                    props = mapOf("element_id" to ("integer" to "Numeric element ID from get_screen_elements")),
+                    required = listOf("element_id")
+                ))
+                put(toolDecl(
+                    name = "tap_xy",
+                    description = "Tap raw screen coordinates (x, y) in pixels.",
+                    props = mapOf(
+                        "x" to ("number" to "X pixel coordinate"),
+                        "y" to ("number" to "Y pixel coordinate")
+                    ),
+                    required = listOf("x", "y")
+                ))
+                put(toolDecl(
+                    name = "type_text",
+                    description = "Type text into an editable input element by its [id].",
+                    props = mapOf(
+                        "element_id" to ("integer" to "Numeric element ID of the text field"),
+                        "text" to ("string" to "Text to type into the field")
+                    ),
+                    required = listOf("element_id", "text")
+                ))
+                put(toolDecl(
+                    name = "scroll_screen",
+                    description = "Scroll the current screen in a direction.",
+                    props = mapOf("direction" to ("string" to "One of: down, up, left, right")),
+                    required = listOf("direction")
+                ))
+                put(toolDecl(
+                    name = "press_back",
+                    description = "Press the Android system Back button.",
+                    props = emptyMap(),
+                    required = emptyList()
+                ))
+                put(toolDecl(
+                    name = "press_home",
+                    description = "Press the Android system Home button.",
+                    props = emptyMap(),
+                    required = emptyList()
+                ))
+            }
 
             if (includeGoogleWorkspace) {
                 put(toolDecl(

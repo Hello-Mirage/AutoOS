@@ -20,6 +20,8 @@ A minimalist, AI-native Android Home Launcher built with **Kotlin** and **Jetpac
 - **On-Device Whisper (Offline Voice)**
   - Native `whisper.cpp` compiled via Android NDK + CMake (`arm64-v8a`) with 16 kHz mono PCM `AudioRecord` capture.
   - Download quantized GGML models (`ggml-tiny.en-q5_1.bin`, `ggml-tiny-q5_1.bin`, `ggml-base.en-q5_1.bin`) directly in Settings and use the microphone button in the Home command bar completely offline.
+- **Agentic Phone-Use Hands (Accessibility Harness)**
+  - `PhoneControlAccessibilityService` gives the Gemini agent real on-device eyes and hands (`get_screen_elements`, `tap_element`, `tap_xy`, `type_text`, `scroll_screen`, `press_back`, `press_home`) across up to 12 agentic tool-calling steps to open apps and complete multi-step tasks inside them.
 
 ## Project Structure
 

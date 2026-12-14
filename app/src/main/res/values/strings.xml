@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Minimal AI</string>
+    <string name="accessibility_service_description">Lets Minimal AI read on-screen UI elements and perform taps, typing, and scrolling to complete tasks across apps.</string>
 </resources>

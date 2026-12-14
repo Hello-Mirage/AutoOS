@@ -43,6 +43,19 @@ class PreferencesRepository(context: Context) {
     private val _phoneHandsKilled = MutableStateFlow(prefs.getBoolean(KEY_PHONE_HANDS_KILLED, false))
     val phoneHandsKilled: StateFlow<Boolean> = _phoneHandsKilled.asStateFlow()
 
+    private val _activeAiBackend = MutableStateFlow(
+        prefs.getString(KEY_ACTIVE_AI_BACKEND, BACKEND_GEMINI) ?: BACKEND_GEMINI
+    )
+    val activeAiBackend: StateFlow<String> = _activeAiBackend.asStateFlow()
+
+    private val _claudeApiKey = MutableStateFlow(prefs.getString(KEY_CLAUDE_API_KEY, "") ?: "")
+    val claudeApiKey: StateFlow<String> = _claudeApiKey.asStateFlow()
+
+    private val _selectedClaudeModel = MutableStateFlow(
+        prefs.getString(KEY_SELECTED_CLAUDE_MODEL, DEFAULT_CLAUDE_MODEL) ?: DEFAULT_CLAUDE_MODEL
+    )
+    val selectedClaudeModel: StateFlow<String> = _selectedClaudeModel.asStateFlow()
+
     private fun loadPinnedKeys(): Set<String> {
         return prefs.getStringSet(KEY_PINNED_APPS, emptySet())?.toSet() ?: emptySet()
     }
@@ -98,6 +111,23 @@ class PreferencesRepository(context: Context) {
         _phoneHandsKilled.value = killed
     }
 
+    fun setActiveAiBackend(backend: String) {
+        prefs.edit().putString(KEY_ACTIVE_AI_BACKEND, backend).apply()
+        _activeAiBackend.value = backend
+    }
+
+    fun setClaudeApiKey(apiKey: String) {
+        val cleaned = apiKey.trim()
+        prefs.edit().putString(KEY_CLAUDE_API_KEY, cleaned).apply()
+        _claudeApiKey.value = cleaned
+    }
+
+    fun setSelectedClaudeModel(modelId: String) {
+        val cleaned = modelId.trim().ifEmpty { DEFAULT_CLAUDE_MODEL }
+        prefs.edit().putString(KEY_SELECTED_CLAUDE_MODEL, cleaned).apply()
+        _selectedClaudeModel.value = cleaned
+    }
+
     companion object {
         private const val PREFS_NAME = "minimal_ai_launcher_prefs"
         private const val KEY_PINNED_APPS = "pinned_apps"
@@ -109,8 +139,14 @@ class PreferencesRepository(context: Context) {
         private const val KEY_GOOGLE_NAME = "google_user_name"
         private const val KEY_WHISPER_MODEL = "whisper_model_id"
         private const val KEY_PHONE_HANDS_KILLED = "phone_hands_killed"
+        private const val KEY_ACTIVE_AI_BACKEND = "active_ai_backend"
+        private const val KEY_CLAUDE_API_KEY = "claude_api_key"
+        private const val KEY_SELECTED_CLAUDE_MODEL = "selected_claude_model"
 
+        const val BACKEND_GEMINI = "GEMINI"
+        const val BACKEND_CLAUDE = "CLAUDE"
         const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
+        const val DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5"
         const val DEFAULT_WHISPER_MODEL = "tiny.en-q5_1"
     }
 }

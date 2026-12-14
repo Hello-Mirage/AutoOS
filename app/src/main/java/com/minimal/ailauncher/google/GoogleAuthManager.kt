@@ -38,9 +38,13 @@ object GoogleAuthManager {
         Scope("https://www.googleapis.com/auth/userinfo.email"),
         Scope("https://www.googleapis.com/auth/userinfo.profile"),
         Scope("https://www.googleapis.com/auth/gmail.readonly"),
+        Scope("https://www.googleapis.com/auth/gmail.send"),
         Scope("https://www.googleapis.com/auth/calendar"),
         Scope("https://www.googleapis.com/auth/drive.readonly"),
-        Scope("https://www.googleapis.com/auth/tasks")
+        Scope("https://www.googleapis.com/auth/spreadsheets"),
+        Scope("https://www.googleapis.com/auth/documents"),
+        Scope("https://www.googleapis.com/auth/tasks"),
+        Scope("https://www.googleapis.com/auth/contacts.readonly")
     )
 
     suspend fun authorizeWorkspace(activity: Activity): GoogleAuthOutcome {

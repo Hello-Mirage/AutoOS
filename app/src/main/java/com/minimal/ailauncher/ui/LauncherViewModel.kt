@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import com.minimal.ailauncher.ai.AiAction
 import com.minimal.ailauncher.ai.AiProvider
 import com.minimal.ailauncher.ai.AiResponse
+import com.minimal.ailauncher.ai.ClaudeAiProvider
+import com.minimal.ailauncher.ai.ClaudeModelOption
 import com.minimal.ailauncher.ai.GeminiAiProvider
 import com.minimal.ailauncher.ai.GeminiModelOption
 import com.minimal.ailauncher.data.AppFilter
@@ -79,7 +81,12 @@ data class LauncherUiState(
     val whisperStatus: String? = null,
     val isRecording: Boolean = false,
     val isTranscribing: Boolean = false,
-    val phoneHandsKilled: Boolean = false
+    val phoneHandsKilled: Boolean = false,
+    val activeAiBackend: String = PreferencesRepository.BACKEND_GEMINI,
+    val claudeApiKey: String = "",
+    val selectedClaudeModel: String = PreferencesRepository.DEFAULT_CLAUDE_MODEL,
+    val availableClaudeModels: List<ClaudeModelOption> = ClaudeAiProvider.RECOMMENDED_MODELS,
+    val claudeTestStatus: String? = null
 )
 
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
@@ -89,13 +96,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val audioCapture = AudioCapture()
     private val whisperEngine = WhisperEngine()
 
+    private lateinit var claudeProvider: ClaudeAiProvider
     private val geminiProvider = GeminiAiProvider(
         apiKeyProvider = { preferencesRepository.geminiApiKey.value },
         modelProvider = { preferencesRepository.selectedModel.value },
         googleTokenProvider = { preferencesRepository.googleAccessToken.value },
-        launchAppNow = { app -> appsRepository.launchApp(app) }
+        launchAppNow = { app -> appsRepository.launchApp(app) },
+        askClaudeDelegate = { prompt -> claudeProvider.simplePrompt(prompt) }
     )
-    private val aiProvider: AiProvider = geminiProvider
+    init {
+        claudeProvider = ClaudeAiProvider(
+            apiKeyProvider = { preferencesRepository.claudeApiKey.value },
+            modelProvider = { preferencesRepository.selectedClaudeModel.value },
+            googleTokenProvider = { preferencesRepository.googleAccessToken.value },
+            launchAppNow = { app -> appsRepository.launchApp(app) },
+            askGeminiDelegate = { prompt -> geminiProvider.simplePrompt(prompt) }
+        )
+    }
     private var activeAgentJob: Job? = null
 
     private val destination = MutableStateFlow(LauncherDestination.HOME)
@@ -105,6 +122,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val selectedAppForMenu = MutableStateFlow<AppInfo?>(null)
     private val availableModels = MutableStateFlow(GeminiAiProvider.RECOMMENDED_MODELS)
     private val aiTestStatus = MutableStateFlow<String?>(null)
+    private val availableClaudeModels = MutableStateFlow(ClaudeAiProvider.RECOMMENDED_MODELS)
+    private val claudeTestStatus = MutableStateFlow<String?>(null)
     private val googleAuthStatus = MutableStateFlow<String?>(null)
     private val whisperDownloadProgress = MutableStateFlow<Float?>(null)
     private val whisperStatus = MutableStateFlow<String?>(null)
@@ -177,6 +196,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
+    private data class ClaudeSettingsState(
+        val backend: String,
+        val apiKey: String,
+        val model: String,
+        val models: List<ClaudeModelOption>,
+        val testStatus: String?
+    )
+
+    private val claudeSettingsState = combine(
+        preferencesRepository.activeAiBackend,
+        preferencesRepository.claudeApiKey,
+        preferencesRepository.selectedClaudeModel,
+        availableClaudeModels,
+        claudeTestStatus
+    ) { backend, key, model, models, status ->
+        ClaudeSettingsState(backend, key, model, models, status)
+    }
+
     private val voiceState = combine(
         preferencesRepository.whisperModelId,
         whisperRefreshTick,
@@ -205,7 +242,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         preferencesRepository.showAppIcons,
         navigationState,
         settingsState,
-        voiceState
+        voiceState,
+        claudeSettingsState
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val apps = values[0] as List<AppInfo>
@@ -215,6 +253,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val nav = values[3] as NavigationState
         val settings = values[4] as SettingsState
         val voice = values[5] as VoiceState
+        val claude = values[6] as ClaudeSettingsState
 
         val pinned = if (pinnedKeys.isEmpty()) {
             apps.take(5)
@@ -253,7 +292,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             whisperStatus = voice.status,
             isRecording = voice.isRecording,
             isTranscribing = voice.isTranscribing,
-            phoneHandsKilled = voice.phoneHandsKilled
+            phoneHandsKilled = voice.phoneHandsKilled,
+            activeAiBackend = claude.backend,
+            claudeApiKey = claude.apiKey,
+            selectedClaudeModel = claude.model,
+            availableClaudeModels = claude.models,
+            claudeTestStatus = claude.testStatus
         )
     }
         .flowOn(Dispatchers.Default)
@@ -307,7 +351,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         activeAgentJob?.cancel()
         activeAgentJob = viewModelScope.launch {
             isAiThinking.value = true
-            val response = aiProvider.respond(currentQuery, uiState.value.allApps)
+            val activeProvider: AiProvider = if (
+                preferencesRepository.activeAiBackend.value == PreferencesRepository.BACKEND_CLAUDE &&
+                preferencesRepository.claudeApiKey.value.isNotBlank()
+            ) {
+                claudeProvider
+            } else {
+                geminiProvider
+            }
+            val response = activeProvider.respond(currentQuery, uiState.value.allApps)
             isAiThinking.value = false
             aiResponse.value = response
             query.value = ""
@@ -419,6 +471,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun dismissAiResponse() {
         aiResponse.value = null
         geminiProvider.clearHistory()
+        claudeProvider.clearHistory()
     }
 
     fun launchApp(app: AppInfo) {
@@ -496,6 +549,58 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 aiTestStatus.value = "Loaded ${list.size} Gemini models."
             }.onFailure { err ->
                 aiTestStatus.value = "Could not fetch models: ${err.localizedMessage}"
+            }
+        }
+    }
+
+    fun setActiveAiBackend(backend: String) {
+        preferencesRepository.setActiveAiBackend(backend)
+    }
+
+    fun saveClaudeApiKey(key: String) {
+        preferencesRepository.setClaudeApiKey(key)
+        claudeTestStatus.value = if (key.isBlank()) "Claude API key cleared." else "Claude API key saved."
+        if (key.isNotBlank()) {
+            preferencesRepository.setActiveAiBackend(PreferencesRepository.BACKEND_CLAUDE)
+        }
+    }
+
+    fun selectClaudeModel(modelId: String) {
+        preferencesRepository.setSelectedClaudeModel(modelId)
+    }
+
+    fun testClaudeKey(key: String, model: String) {
+        if (key.isBlank()) {
+            claudeTestStatus.value = "Enter your Anthropic API key first."
+            return
+        }
+        viewModelScope.launch {
+            claudeTestStatus.value = "Testing $model…"
+            val res = ClaudeAiProvider.testApiKey(key, model)
+            claudeTestStatus.value = res.fold(
+                onSuccess = { msg ->
+                    preferencesRepository.setClaudeApiKey(key)
+                    preferencesRepository.setSelectedClaudeModel(model)
+                    msg
+                },
+                onFailure = { err -> "Failed: ${err.localizedMessage}" }
+            )
+        }
+    }
+
+    fun refreshClaudeModels(key: String) {
+        if (key.isBlank()) {
+            claudeTestStatus.value = "Enter your Anthropic API key first."
+            return
+        }
+        viewModelScope.launch {
+            claudeTestStatus.value = "Fetching models from Anthropic…"
+            val res = ClaudeAiProvider.fetchAvailableModels(key)
+            res.onSuccess { list ->
+                availableClaudeModels.value = list
+                claudeTestStatus.value = "Loaded ${list.size} Claude models."
+            }.onFailure { err ->
+                claudeTestStatus.value = "Could not fetch models: ${err.localizedMessage}"
             }
         }
     }

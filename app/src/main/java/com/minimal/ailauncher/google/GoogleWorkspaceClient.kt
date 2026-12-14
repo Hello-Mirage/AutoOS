@@ -1,5 +1,6 @@
 package com.minimal.ailauncher.google
 
+import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -146,6 +147,111 @@ object GoogleWorkspaceClient {
             val resp = postJson(url, accessToken, body)
                 ?: return@withContext "Failed to create Google Task."
             "Added task '${resp.optString("title", title)}'."
+        }
+
+    suspend fun sendGmail(accessToken: String, to: String, subject: String, bodyText: String): String =
+        withContext(Dispatchers.IO) {
+            val rawEmail = "To: $to\r\nSubject: $subject\r\nContent-Type: text/plain; charset=\"UTF-8\"\r\n\r\n$bodyText"
+            val encoded = Base64.encodeToString(
+                rawEmail.toByteArray(Charsets.UTF_8),
+                Base64.URL_SAFE or Base64.NO_WRAP
+            )
+            val jsonBody = JSONObject().put("raw", encoded)
+            val url = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
+            val resp = postJson(url, accessToken, jsonBody)
+                ?: return@withContext "Failed to send email via Gmail."
+            "Email sent to $to (id: ${resp.optString("id")})."
+        }
+
+    suspend fun readSheet(accessToken: String, spreadsheetId: String, range: String): String =
+        withContext(Dispatchers.IO) {
+            val encodedRange = URLEncoder.encode(range, "UTF-8")
+            val url = "https://sheets.googleapis.com/v4/spreadsheets/$spreadsheetId/values/$encodedRange"
+            val json = getJson(url, accessToken)
+                ?: return@withContext "Failed to read Google Sheet '$spreadsheetId'."
+            val values = json.optJSONArray("values") ?: return@withContext "Sheet range '$range' is empty."
+            values.toString()
+        }
+
+    suspend fun appendSheet(
+        accessToken: String,
+        spreadsheetId: String,
+        range: String,
+        rowValues: List<String>
+    ): String = withContext(Dispatchers.IO) {
+        val encodedRange = URLEncoder.encode(range, "UTF-8")
+        val url = "https://sheets.googleapis.com/v4/spreadsheets/$spreadsheetId/values/$encodedRange:append?valueInputOption=USER_ENTERED"
+        val body = JSONObject().put(
+            "values",
+            JSONArray().put(JSONArray(rowValues))
+        )
+        val resp = postJson(url, accessToken, body)
+            ?: return@withContext "Failed to append row to Google Sheet."
+        "Appended ${rowValues.size} cells to '$range' (${resp.optString("spreadsheetId", spreadsheetId)})."
+    }
+
+    suspend fun readDoc(accessToken: String, documentId: String): String =
+        withContext(Dispatchers.IO) {
+            val url = "https://docs.googleapis.com/v1/documents/$documentId"
+            val json = getJson(url, accessToken)
+                ?: return@withContext "Failed to read Google Doc '$documentId'."
+            val title = json.optString("title", "Untitled")
+            val contentArr = json.optJSONObject("body")?.optJSONArray("content") ?: JSONArray()
+            val text = StringBuilder()
+            for (i in 0 until contentArr.length()) {
+                val elem = contentArr.optJSONObject(i) ?: continue
+                val para = elem.optJSONObject("paragraph")?.optJSONArray("elements") ?: continue
+                for (j in 0 until para.length()) {
+                    val run = para.optJSONObject(j)?.optJSONObject("textRun") ?: continue
+                    text.append(run.optString("content"))
+                }
+            }
+            "Title: $title\n${text.toString().take(4000)}"
+        }
+
+    suspend fun createDoc(accessToken: String, title: String, initialText: String): String =
+        withContext(Dispatchers.IO) {
+            val createUrl = "https://docs.googleapis.com/v1/documents"
+            val doc = postJson(createUrl, accessToken, JSONObject().put("title", title))
+                ?: return@withContext "Failed to create Google Doc."
+            val docId = doc.optString("documentId")
+            if (initialText.isNotBlank() && docId.isNotBlank()) {
+                val batchUrl = "https://docs.googleapis.com/v1/documents/$docId:batchUpdate"
+                val requests = JSONArray().put(
+                    JSONObject().put(
+                        "insertText",
+                        JSONObject()
+                            .put("location", JSONObject().put("index", 1))
+                            .put("text", initialText)
+                    )
+                )
+                postJson(batchUrl, accessToken, JSONObject().put("requests", requests))
+            }
+            "Created Google Doc '$title' (id: $docId)."
+        }
+
+    suspend fun searchContacts(accessToken: String, query: String): String =
+        withContext(Dispatchers.IO) {
+            val encodedQ = URLEncoder.encode(query, "UTF-8")
+            val url = "https://people.googleapis.com/v1/people:searchContacts?query=$encodedQ&readMask=names,emailAddresses,phoneNumbers&pageSize=8"
+            val json = getJson(url, accessToken)
+                ?: return@withContext "Failed to search Google Contacts."
+            val results = json.optJSONArray("results") ?: return@withContext "No contacts found for \"$query\"."
+            if (results.length() == 0) return@withContext "No contacts found for \"$query\"."
+
+            val out = JSONArray()
+            for (i in 0 until results.length()) {
+                val person = results.getJSONObject(i).optJSONObject("person") ?: continue
+                val name = person.optJSONArray("names")?.optJSONObject(0)?.optString("displayName") ?: ""
+                val email = person.optJSONArray("emailAddresses")?.optJSONObject(0)?.optString("value") ?: ""
+                val phone = person.optJSONArray("phoneNumbers")?.optJSONObject(0)?.optString("value") ?: ""
+                out.put(JSONObject().apply {
+                    put("name", name)
+                    put("email", email)
+                    put("phone", phone)
+                })
+            }
+            out.toString()
         }
 
     private fun getJson(urlString: String, accessToken: String): JSONObject? {

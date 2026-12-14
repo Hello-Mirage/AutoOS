@@ -134,10 +134,15 @@ private fun LauncherRoot(viewModel: LauncherViewModel = viewModel()) {
             LauncherDestination.SETTINGS -> {
                 SettingsScreen(
                     uiState = uiState,
+                    onSelectAiBackend = viewModel::setActiveAiBackend,
                     onSaveApiKey = viewModel::saveGeminiApiKey,
                     onSelectModel = viewModel::selectModel,
                     onTestApiKey = viewModel::testGeminiKey,
                     onRefreshModels = viewModel::refreshGeminiModels,
+                    onSaveClaudeApiKey = viewModel::saveClaudeApiKey,
+                    onSelectClaudeModel = viewModel::selectClaudeModel,
+                    onTestClaudeKey = viewModel::testClaudeKey,
+                    onRefreshClaudeModels = viewModel::refreshClaudeModels,
                     onSelectWhisperModel = viewModel::selectWhisperModel,
                     onDownloadWhisperModel = viewModel::downloadWhisperModel,
                     onDeleteWhisperModel = viewModel::deleteWhisperModel,

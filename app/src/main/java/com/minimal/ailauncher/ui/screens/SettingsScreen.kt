@@ -63,6 +63,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.minimal.ailauncher.agent.PhoneControlAccessibilityService
+import com.minimal.ailauncher.data.PreferencesRepository
 import com.minimal.ailauncher.ui.LauncherUiState
 import com.minimal.ailauncher.voice.WhisperModelManager
 
@@ -70,10 +71,15 @@ import com.minimal.ailauncher.voice.WhisperModelManager
 @Composable
 fun SettingsScreen(
     uiState: LauncherUiState,
+    onSelectAiBackend: (String) -> Unit,
     onSaveApiKey: (String) -> Unit,
     onSelectModel: (String) -> Unit,
     onTestApiKey: (String, String) -> Unit,
     onRefreshModels: (String) -> Unit,
+    onSaveClaudeApiKey: (String) -> Unit,
+    onSelectClaudeModel: (String) -> Unit,
+    onTestClaudeKey: (String, String) -> Unit,
+    onRefreshClaudeModels: (String) -> Unit,
     onSelectWhisperModel: (String) -> Unit,
     onDownloadWhisperModel: () -> Unit,
     onDeleteWhisperModel: () -> Unit,
@@ -85,6 +91,8 @@ fun SettingsScreen(
 ) {
     var apiKeyInput by remember(uiState.geminiApiKey) { mutableStateOf(uiState.geminiApiKey) }
     var showApiKey by remember { mutableStateOf(false) }
+    var claudeKeyInput by remember(uiState.claudeApiKey) { mutableStateOf(uiState.claudeApiKey) }
+    var showClaudeKey by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -140,7 +148,223 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Section 1: Google AI Studio (BYOK)
+        // Primary AI Brain Selector
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text(
+                    text = "PRIMARY AI BRAIN",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = uiState.activeAiBackend == PreferencesRepository.BACKEND_CLAUDE,
+                        onClick = { onSelectAiBackend(PreferencesRepository.BACKEND_CLAUDE) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            labelColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        label = { Text("Claude (Anthropic)") }
+                    )
+                    FilterChip(
+                        selected = uiState.activeAiBackend == PreferencesRepository.BACKEND_GEMINI,
+                        onClick = { onSelectAiBackend(PreferencesRepository.BACKEND_GEMINI) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            labelColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        label = { Text("Gemini (AI Studio)") }
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // Section 1A: Claude (Anthropic BYOK)
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text(
+                    text = "CLAUDE (ANTHROPIC BYOK)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Paste your Anthropic API key to use Claude as your main AI brain (or delegate tasks to Claude).",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                OutlinedTextField(
+                    value = claudeKeyInput,
+                    onValueChange = { claudeKeyInput = it },
+                    label = { Text("Anthropic API Key") },
+                    placeholder = { Text("sk-ant-...") },
+                    singleLine = true,
+                    visualTransformation = if (showClaudeKey) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = { showClaudeKey = !showClaudeKey }) {
+                            Icon(
+                                imageVector = if (showClaudeKey) {
+                                    Icons.Rounded.VisibilityOff
+                                } else {
+                                    Icons.Rounded.Visibility
+                                },
+                                contentDescription = "Toggle Claude key visibility"
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = { onSaveClaudeApiKey(claudeKeyInput) },
+                        colors = primaryButtonColors,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                    ) {
+                        Text(
+                            text = "Save Key",
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { onTestClaudeKey(claudeKeyInput, uiState.selectedClaudeModel) },
+                        colors = outlinedButtonColors,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                    ) {
+                        Text(
+                            text = "Test Key",
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                uiState.claudeTestStatus?.let { status ->
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "CLAUDE MODEL",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onRefreshClaudeModels(claudeKeyInput) }
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh Claude models",
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Fetch live",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                uiState.availableClaudeModels.forEach { model ->
+                    val selected = model.id == uiState.selectedClaudeModel
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onSelectClaudeModel(model.id) }
+                            .padding(horizontal = 6.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = model.displayName,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (model.note.isNotEmpty()) "${model.id} • ${model.note}" else model.id,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Selected",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // Section 1B: Google AI Studio (BYOK)
         Surface(
             color = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(18.dp),
@@ -355,7 +579,7 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("Gmail", "Calendar", "Drive", "Tasks").forEach { service ->
+                    listOf("Gmail", "Calendar", "Drive", "Sheets", "Docs", "Tasks", "Contacts").forEach { service ->
                         FilterChip(
                             selected = uiState.isGoogleConnected,
                             onClick = onConnectGoogle,

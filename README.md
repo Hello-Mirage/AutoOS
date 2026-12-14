@@ -10,13 +10,12 @@ A minimalist, AI-native Android Home Launcher built with **Kotlin** and **Jetpac
 - **All Apps Drawer**
   - Discovers all launchable installed apps via `PackageManager` (`QUERY_ALL_PACKAGES`) and stays updated on package installs/removals.
   - Alphabetical list with section headers, a **finger-scrollable A–Z index rail** with haptic feedback and a floating letter badge, instant search filtering, and a toggle for showing/hiding app icons.
-- **Google AI Studio (BYOK) & Phone Control**
-  - Bring your own Google AI Studio API key in **Settings (gear icon) → AI & Connections**.
-  - Supports **Gemini 3.5 Flash** (`gemini-3.5-flash`, default), **Gemini 3.5 Flash-Lite** (`gemini-3.5-flash-lite`), **Gemini 3.1 Pro** (`gemini-3.1-pro`), plus live model fetching from Google AI Studio.
-  - Function calling tools to launch installed apps, open system settings (`wifi`, `bluetooth`, `display`, `sound`, `battery`), run web searches, and open the phone dialer.
+- **Dual AI Brains: Claude (Anthropic BYOK) & Gemini (Google AI Studio BYOK)**
+  - Choose **Claude** (`claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-opus-5-5`) or **Gemini** (`gemini-3.5-flash`, `gemini-3.5-flash-lite`, `gemini-3.1-pro`) as your primary AI brain in **Settings (gear icon) → AI & Connections**, or delegate prompts between them (`ask_claude` / `ask_gemini`).
+  - Function calling / tool use to launch installed apps, open system settings (`wifi`, `bluetooth`, `display`, `sound`, `battery`), run web searches, and open the phone dialer.
   - Falls back to a local zero-latency intent & math engine (`open <app>`, `24 * 7`, `wifi`, `all apps`) when no API key is set.
 - **Google Account & Workspace Integration**
-  - Sign in with Google (`AuthorizationClient`) to connect **Gmail**, **Google Calendar**, **Google Drive**, and **Google Tasks** so the AI assistant can search emails, check/create calendar events, search Drive files, and manage tasks.
+  - Sign in with Google (`AuthorizationClient`) to connect **Gmail** (search & send), **Google Calendar**, **Google Drive**, **Google Sheets**, **Google Docs**, **Google Tasks**, and **Google Contacts**.
 - **On-Device Whisper (Offline Voice)**
   - Native `whisper.cpp` compiled via Android NDK + CMake (`arm64-v8a`) with 16 kHz mono PCM `AudioRecord` capture.
   - Download quantized GGML models (`ggml-tiny.en-q5_1.bin`, `ggml-tiny-q5_1.bin`, `ggml-base.en-q5_1.bin`) directly in Settings and use the microphone button in the Home command bar completely offline.

@@ -18,7 +18,9 @@ import com.minimal.ailauncher.data.PreferencesRepository
 import com.minimal.ailauncher.voice.AudioCapture
 import com.minimal.ailauncher.voice.WhisperEngine
 import com.minimal.ailauncher.voice.WhisperModelManager
+import com.minimal.ailauncher.agent.PhoneControlAccessibilityService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -76,7 +78,8 @@ data class LauncherUiState(
     val whisperDownloadProgress: Float? = null,
     val whisperStatus: String? = null,
     val isRecording: Boolean = false,
-    val isTranscribing: Boolean = false
+    val isTranscribing: Boolean = false,
+    val phoneHandsKilled: Boolean = false
 )
 
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
@@ -86,12 +89,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val audioCapture = AudioCapture()
     private val whisperEngine = WhisperEngine()
 
-    private val aiProvider: AiProvider = GeminiAiProvider(
+    private val geminiProvider = GeminiAiProvider(
         apiKeyProvider = { preferencesRepository.geminiApiKey.value },
         modelProvider = { preferencesRepository.selectedModel.value },
         googleTokenProvider = { preferencesRepository.googleAccessToken.value },
         launchAppNow = { app -> appsRepository.launchApp(app) }
     )
+    private val aiProvider: AiProvider = geminiProvider
+    private var activeAgentJob: Job? = null
 
     private val destination = MutableStateFlow(LauncherDestination.HOME)
     private val query = MutableStateFlow("")
@@ -132,7 +137,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val downloadProgress: Float?,
         val status: String?,
         val isRecording: Boolean,
-        val isTranscribing: Boolean
+        val isTranscribing: Boolean,
+        val phoneHandsKilled: Boolean
     )
 
     private val navigationState = combine(
@@ -176,15 +182,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         whisperRefreshTick,
         whisperDownloadProgress,
         whisperStatus,
-        combine(isRecording, isTranscribing) { rec, trans -> rec to trans }
-    ) { modelId, _, progress, status, (rec, trans) ->
+        combine(
+            isRecording,
+            isTranscribing,
+            preferencesRepository.phoneHandsKilled
+        ) { rec, trans, killed -> Triple(rec, trans, killed) }
+    ) { modelId, _, progress, status, (rec, trans, killed) ->
         VoiceState(
             whisperModelId = modelId,
             isDownloaded = WhisperModelManager.isModelDownloaded(getApplication(), modelId),
             downloadProgress = progress,
             status = status,
             isRecording = rec,
-            isTranscribing = trans
+            isTranscribing = trans,
+            phoneHandsKilled = killed
         )
     }
 
@@ -241,7 +252,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             whisperDownloadProgress = voice.downloadProgress,
             whisperStatus = voice.status,
             isRecording = voice.isRecording,
-            isTranscribing = voice.isTranscribing
+            isTranscribing = voice.isTranscribing,
+            phoneHandsKilled = voice.phoneHandsKilled
         )
     }
         .flowOn(Dispatchers.Default)
@@ -252,6 +264,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         )
 
     init {
+        PhoneControlAccessibilityService.isKilled = preferencesRepository.phoneHandsKilled.value
         appsRepository.startObserving()
     }
 
@@ -291,19 +304,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val currentQuery = query.value.trim()
         if (currentQuery.isEmpty() || isAiThinking.value) return
 
-        viewModelScope.launch {
+        activeAgentJob?.cancel()
+        activeAgentJob = viewModelScope.launch {
             isAiThinking.value = true
             val response = aiProvider.respond(currentQuery, uiState.value.allApps)
             isAiThinking.value = false
             aiResponse.value = response
+            query.value = ""
 
             when (val action = response.action) {
                 is AiAction.LaunchApp -> {
                     appsRepository.launchApp(action.app)
-                    query.value = ""
                 }
                 is AiAction.OpenAllApps -> {
-                    query.value = ""
                     destination.value = LauncherDestination.ALL_APPS
                 }
                 is AiAction.OpenSettings -> {
@@ -316,6 +329,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 AiAction.None -> Unit
             }
         }
+    }
+
+    fun killAiAgent() {
+        activeAgentJob?.cancel()
+        activeAgentJob = null
+        isAiThinking.value = false
+        setPhoneHandsKilled(true)
+        aiResponse.value = AiResponse(
+            message = "Kill Switch activated — AI hands paused and current task stopped."
+        )
+    }
+
+    fun setPhoneHandsKilled(killed: Boolean) {
+        PhoneControlAccessibilityService.isKilled = killed
+        preferencesRepository.setPhoneHandsKilled(killed)
     }
 
     fun toggleVoiceRecording() {
@@ -390,6 +418,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun dismissAiResponse() {
         aiResponse.value = null
+        geminiProvider.clearHistory()
     }
 
     fun launchApp(app: AppInfo) {

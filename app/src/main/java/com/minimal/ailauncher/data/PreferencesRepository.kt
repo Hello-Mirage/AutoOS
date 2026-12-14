@@ -40,6 +40,9 @@ class PreferencesRepository(context: Context) {
     )
     val whisperModelId: StateFlow<String> = _whisperModelId.asStateFlow()
 
+    private val _phoneHandsKilled = MutableStateFlow(prefs.getBoolean(KEY_PHONE_HANDS_KILLED, false))
+    val phoneHandsKilled: StateFlow<Boolean> = _phoneHandsKilled.asStateFlow()
+
     private fun loadPinnedKeys(): Set<String> {
         return prefs.getStringSet(KEY_PINNED_APPS, emptySet())?.toSet() ?: emptySet()
     }
@@ -90,6 +93,11 @@ class PreferencesRepository(context: Context) {
         _whisperModelId.value = modelId
     }
 
+    fun setPhoneHandsKilled(killed: Boolean) {
+        prefs.edit().putBoolean(KEY_PHONE_HANDS_KILLED, killed).apply()
+        _phoneHandsKilled.value = killed
+    }
+
     companion object {
         private const val PREFS_NAME = "minimal_ai_launcher_prefs"
         private const val KEY_PINNED_APPS = "pinned_apps"
@@ -100,6 +108,7 @@ class PreferencesRepository(context: Context) {
         private const val KEY_GOOGLE_EMAIL = "google_user_email"
         private const val KEY_GOOGLE_NAME = "google_user_name"
         private const val KEY_WHISPER_MODEL = "whisper_model_id"
+        private const val KEY_PHONE_HANDS_KILLED = "phone_hands_killed"
 
         const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
         const val DEFAULT_WHISPER_MODEL = "tiny.en-q5_1"

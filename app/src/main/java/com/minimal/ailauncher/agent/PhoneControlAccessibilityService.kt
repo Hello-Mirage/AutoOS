@@ -40,6 +40,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     }
 
     fun dumpScreenTree(maxNodes: Int = 80): String {
+        if (isKilled) return "Phone-Use Hands kill switch is active."
         val root = rootInActiveWindow ?: return "No active window available."
         lastNodeSnapshot.clear()
 
@@ -94,6 +95,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     }
 
     suspend fun tapElement(elementId: Int): String {
+        if (isKilled) return "Phone-Use Hands kill switch is active."
         val rect = lastNodeSnapshot[elementId]
             ?: return "Element [$elementId] not found. Call get_screen_elements first."
 
@@ -121,11 +123,13 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     }
 
     suspend fun tapCoordinates(x: Float, y: Float): String {
+        if (isKilled) return "Phone-Use Hands kill switch is active."
         val ok = dispatchTapGesture(x, y)
         return if (ok) "Tapped (${x.toInt()}, ${y.toInt()})." else "Tap failed."
     }
 
     suspend fun typeText(elementId: Int, text: String): String {
+        if (isKilled) return "Phone-Use Hands kill switch is active."
         val rect = lastNodeSnapshot[elementId]
             ?: return "Element [$elementId] not found. Call get_screen_elements first."
         val root = rootInActiveWindow ?: return "No active window."
@@ -153,6 +157,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     }
 
     suspend fun scrollScreen(direction: String): String {
+        if (isKilled) return "Phone-Use Hands kill switch is active."
         val metrics = resources.displayMetrics
         val w = metrics.widthPixels.toFloat()
         val h = metrics.heightPixels.toFloat()
@@ -173,11 +178,13 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     }
 
     fun pressBack(): String {
+        if (isKilled) return "Phone-Use Hands kill switch is active."
         val ok = performGlobalAction(GLOBAL_ACTION_BACK)
         return if (ok) "Pressed Back." else "Failed to press Back."
     }
 
     fun pressHome(): String {
+        if (isKilled) return "Phone-Use Hands kill switch is active."
         val ok = performGlobalAction(GLOBAL_ACTION_HOME)
         return if (ok) "Pressed Home." else "Failed to press Home."
     }
@@ -226,6 +233,11 @@ class PhoneControlAccessibilityService : AccessibilityService() {
         var instance: PhoneControlAccessibilityService? = null
             private set
 
-        fun isEnabled(): Boolean = instance != null
+        @Volatile
+        var isKilled: Boolean = false
+
+        fun isEnabled(): Boolean = instance != null && !isKilled
+
+        fun isServiceConnected(): Boolean = instance != null
     }
 }

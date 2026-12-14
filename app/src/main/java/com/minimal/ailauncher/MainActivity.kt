@@ -109,6 +109,7 @@ private fun LauncherRoot(viewModel: LauncherViewModel = viewModel()) {
                     uiState = uiState,
                     onQueryChange = viewModel::onQueryChange,
                     onSubmitAiPrompt = viewModel::submitAiPrompt,
+                    onKillAiAgent = viewModel::killAiAgent,
                     onToggleVoice = viewModel::toggleVoiceRecording,
                     onDismissAiResponse = viewModel::dismissAiResponse,
                     onLaunchApp = viewModel::launchApp,
@@ -140,6 +141,7 @@ private fun LauncherRoot(viewModel: LauncherViewModel = viewModel()) {
                     onSelectWhisperModel = viewModel::selectWhisperModel,
                     onDownloadWhisperModel = viewModel::downloadWhisperModel,
                     onDeleteWhisperModel = viewModel::deleteWhisperModel,
+                    onSetPhoneHandsKilled = viewModel::setPhoneHandsKilled,
                     onConnectGoogle = {
                         val activity = context as? Activity ?: return@SettingsScreen
                         scope.launch {

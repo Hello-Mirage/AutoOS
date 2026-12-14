@@ -73,6 +73,7 @@ fun HomeScreen(
     uiState: LauncherUiState,
     onQueryChange: (String) -> Unit,
     onSubmitAiPrompt: () -> Unit,
+    onKillAiAgent: () -> Unit,
     onToggleVoice: () -> Unit,
     onDismissAiResponse: () -> Unit,
     onLaunchApp: (AppInfo) -> Unit,
@@ -236,6 +237,37 @@ fun HomeScreen(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
+
+        if (uiState.isAiThinking) {
+            Surface(
+                color = Color(0xFF7F1D1D),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onKillAiAgent)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Stop,
+                        contentDescription = "Kill Switch",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "KILL SWITCH — Stop AI Hands",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White
+                    )
+                }
+            }
+        }
 
         // AI-Native Command & Search Bar
         OutlinedTextField(

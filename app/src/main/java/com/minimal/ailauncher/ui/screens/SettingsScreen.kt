@@ -43,6 +43,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -76,6 +77,7 @@ fun SettingsScreen(
     onSelectWhisperModel: (String) -> Unit,
     onDownloadWhisperModel: () -> Unit,
     onDeleteWhisperModel: () -> Unit,
+    onSetPhoneHandsKilled: (Boolean) -> Unit,
     onConnectGoogle: () -> Unit,
     onDisconnectGoogle: () -> Unit,
     onBackHome: () -> Unit,
@@ -86,12 +88,12 @@ fun SettingsScreen(
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var phoneHandsEnabled by remember { mutableStateOf(PhoneControlAccessibilityService.isEnabled()) }
+    var phoneHandsEnabled by remember { mutableStateOf(PhoneControlAccessibilityService.isServiceConnected()) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                phoneHandsEnabled = PhoneControlAccessibilityService.isEnabled()
+                phoneHandsEnabled = PhoneControlAccessibilityService.isServiceConnected()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -565,14 +567,37 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = if (phoneHandsEnabled) {
-                        "Enabled ✓ — Minimal AI can read screens, tap buttons, type text, and scroll inside any app to complete multi-step tasks."
-                    } else {
-                        "Disabled — Enable \"Minimal AI Phone Hands\" in Accessibility Settings so the AI can open apps and actually operate them for you."
+                    text = when {
+                        !phoneHandsEnabled -> "Disabled — Enable \"Minimal AI Phone Hands\" in Accessibility Settings so the AI can open apps and operate them."
+                        uiState.phoneHandsKilled -> "Kill Switch ON — AI Hands are paused and blocked from tapping or typing."
+                        else -> "Active ✓ — Minimal AI can read screens, tap buttons, type text, and scroll inside any app."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.secondary
                 )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Kill Switch (Pause AI Hands)",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (uiState.phoneHandsKilled) "Paused — all UI actions blocked" else "Allowed — AI can operate apps",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                    Switch(
+                        checked = uiState.phoneHandsKilled,
+                        onCheckedChange = onSetPhoneHandsKilled
+                    )
+                }
                 Spacer(modifier = Modifier.height(14.dp))
                 if (phoneHandsEnabled) {
                     OutlinedButton(

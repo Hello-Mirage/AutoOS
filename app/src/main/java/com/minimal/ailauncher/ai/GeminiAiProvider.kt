@@ -33,6 +33,14 @@ class GeminiAiProvider(
     private val fallback: AiProvider = LocalIntentAiProvider()
 ) : AiProvider {
 
+    private val conversationHistory = ArrayDeque<Pair<String, String>>()
+
+    fun clearHistory() {
+        synchronized(conversationHistory) {
+            conversationHistory.clear()
+        }
+    }
+
     override suspend fun respond(prompt: String, installedApps: List<AppInfo>): AiResponse {
         val apiKey = apiKeyProvider().trim()
         if (apiKey.isEmpty()) {
@@ -81,20 +89,34 @@ class GeminiAiProvider(
         }
 
         val systemInstruction = """
-            You are Minimal AI, an agentic AI-native Android phone launcher assistant.
+            You are Minimal AI, an agentic, proactive AI-native Android OS assistant.
             Current local time: $nowStr
             Google Workspace status: $googleStatus
             Phone-Use Hands (Accessibility): $phoneHandsStatus
             Installed apps on this phone: [$appNames]
             
-            Guidelines:
-            - Be concise and direct.
-            - For simple app opening ("open spotify"), call launch_app and finish.
-            - For multi-step tasks inside an app (e.g. "open YouTube and search lo-fi", "send a WhatsApp message", "play X"), call launch_app, then call get_screen_elements to inspect the UI, and use tap_element / type_text / scroll_screen step by step until complete.
-            - Always call get_screen_elements after navigating or tapping before assuming new element IDs.
+            How to understand user intent:
+            1. EXPLICIT TASKS ("open YouTube and search lo-fi", "check my emails", "set an alarm for 7", "call Mom"):
+               - Act immediately using your tools and Phone-Use Hands.
+               - For multi-step in-app tasks, call launch_app, then call get_screen_elements to inspect the UI, then tap_element / type_text / scroll_screen step by step until done.
+               - Always call get_screen_elements after navigating or tapping before assuming new element IDs.
+            2. IMPLICIT / SITUATIONAL STATEMENTS ("I have school tomorrow", "I have a flight at 6am", "I'm going to sleep"):
+               - Understand what the user likely needs in that situation (e.g., setting a morning alarm, checking tomorrow's Google Calendar, adding a prep Task, opening Clock/Weather, or silencing notifications).
+               - If Google Workspace is connected, you may proactively check relevant read-only context (like tomorrow's calendar or tasks) first.
+               - Then concisely offer 2-3 specific helpful actions and ask if they want you to do them automatically.
+               - When the user confirms in the next message (e.g. "yes", "do that", "set it for 6:30"), execute all agreed actions automatically using your tools and Phone-Use Hands.
+            
+            Keep replies concise and mobile-friendly. Never fabricate tool results.
         """.trimIndent()
 
         val contents = JSONArray().apply {
+            val historySnapshot = synchronized(conversationHistory) { conversationHistory.toList() }
+            for ((role, text) in historySnapshot) {
+                put(JSONObject().apply {
+                    put("role", role)
+                    put("parts", JSONArray().put(JSONObject().put("text", text)))
+                })
+            }
             put(JSONObject().apply {
                 put("role", "user")
                 put("parts", JSONArray().put(JSONObject().put("text", prompt)))
@@ -141,6 +163,13 @@ class GeminiAiProvider(
 
             if (functionCalls.isEmpty()) {
                 val finalMessage = textParts.joinToString("\n").trim().ifEmpty { "Done." }
+                synchronized(conversationHistory) {
+                    conversationHistory.addLast("user" to prompt)
+                    conversationHistory.addLast("model" to finalMessage)
+                    while (conversationHistory.size > 10) {
+                        conversationHistory.removeFirst()
+                    }
+                }
                 return@withContext AiResponse(
                     message = finalMessage,
                     action = pendingAction,
